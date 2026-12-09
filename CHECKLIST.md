@@ -47,10 +47,10 @@
 ## Git & GitHub Setup
 
 - [x] Run `git init`
-- [ ] Publish repository to GitHub via VS Code Source Control
+- [x] Publish repository to GitHub via VS Code Source Control
 - [x] Create initial Conventional Commit
 - [x] Commit each feature milestone with `feat:`, `fix:`, or `docs:`
-- [ ] Push repository and verify remote
+- [x] Push repository and verify remote
 
 ## Configuration & Setup
 
