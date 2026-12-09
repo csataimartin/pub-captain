@@ -674,7 +674,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
                         ),
                       ),
                       Positioned(
-                        bottom: 14,
+                        top: 14,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,

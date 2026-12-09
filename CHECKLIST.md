@@ -44,6 +44,7 @@
 - [x] Throttled mobile vibration within 3° target alignment
 - [x] Android browser vibration helper for target alignment
 - [x] Automatic winter-season snowfall animation
+- [x] 0° north marker fixed at the top of the compass dial
 
 ## Git & GitHub Setup
 

@@ -96,6 +96,7 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 - 2026-12-09 — Reworked the compass to a fixed dial with a moving outer target dot and added aligned-heading haptic feedback.
 - 2026-12-10 — Added browser vibration when the outer target dot reaches compass 0° alignment, using the Web Vibration API where supported.
 - 2026-12-10 — Added automatic winter snowfall animation for December through February.
+- 2026-12-10 — Corrected the 0° compass north marker to the top edge of the dial.
 
 ## Hosted PHP Backend
 
