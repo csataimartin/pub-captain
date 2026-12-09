@@ -29,6 +29,7 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - Venue discovery now centers on live GPS coordinates and includes close pubs within 5 km using bounded Nominatim fallback searches.
 - Fixed-ring compass with an outer moving target marker and throttled alignment vibration within 3° of the active target
 - Compass target alignment triggers native haptics on mobile apps and navigator vibration on supported Android browsers; iOS Safari may not expose Web vibration hardware.
+- Automatic winter-season snowfall animation from December through February
 
 ## Architecture
 
@@ -94,6 +95,7 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 - 2026-12-09 — Fixed venue discovery to use live GPS coordinates and added bounded close-distance pub/bar fallback searches.
 - 2026-12-09 — Reworked the compass to a fixed dial with a moving outer target dot and added aligned-heading haptic feedback.
 - 2026-12-10 — Added browser vibration when the outer target dot reaches compass 0° alignment, using the Web Vibration API where supported.
+- 2026-12-10 — Added automatic winter snowfall animation for December through February.
 
 ## Hosted PHP Backend
 

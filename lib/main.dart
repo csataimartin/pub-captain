@@ -48,7 +48,8 @@ class PubCaptainHome extends StatefulWidget {
   State<PubCaptainHome> createState() => _PubCaptainHomeState();
 }
 
-class _PubCaptainHomeState extends State<PubCaptainHome> {
+class _PubCaptainHomeState extends State<PubCaptainHome>
+    with SingleTickerProviderStateMixin {
   final VenueRepository _repository = kIsWeb
       ? PubCaptainBackendRepository()
       : OsmOverpassVenueRepository();
@@ -72,6 +73,9 @@ class _PubCaptainHomeState extends State<PubCaptainHome> {
   bool _hasNotifiedArrival = false;
   bool _browserCompassListening = false;
 
+  late final AnimationController _snowController;
+  late final bool _isWinterSeason;
+
   static const _quickCities = <PubCity>[
     PubCity(name: 'Budapest', latitude: 47.4979, longitude: 19.0402),
     PubCity(name: 'Szeged', latitude: 46.2530, longitude: 20.1414),
@@ -85,11 +89,19 @@ class _PubCaptainHomeState extends State<PubCaptainHome> {
   @override
   void initState() {
     super.initState();
+    final month = DateTime.now().month;
+    _isWinterSeason = month == 12 || month <= 2;
+    _snowController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 14),
+    );
+    if (_isWinterSeason) _snowController.repeat();
     if (!kIsWeb) _subscribeCompass();
   }
 
   @override
   void dispose() {
+    _snowController.dispose();
     _debounce?.cancel();
     _positionSubscription?.cancel();
     _compassSubscription?.cancel();
@@ -378,13 +390,31 @@ class _PubCaptainHomeState extends State<PubCaptainHome> {
 
   @override
   Widget build(BuildContext context) {
+    final screen = SafeArea(
+      child: _city == null || !_permissionGranted
+          ? _buildOnboarding()
+          : _buildCompass(),
+    );
     final frame = Scaffold(
       backgroundColor: const Color(0xFF0D0D0D),
-      body: SafeArea(
-        child: _city == null || !_permissionGranted
-            ? _buildOnboarding()
-            : _buildCompass(),
-      ),
+      body: _isWinterSeason
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                screen,
+                IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _snowController,
+                    builder: (context, child) => CustomPaint(
+                      painter: SeasonalSnowPainter(
+                        progress: _snowController.value,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : screen,
     );
     if (!kIsWeb) return frame;
     return DecoratedBox(
@@ -836,6 +866,35 @@ class _TelemetryCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class SeasonalSnowPainter extends CustomPainter {
+  SeasonalSnowPainter({required this.progress});
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.white.withValues(alpha: 0.72);
+
+    for (int i = 0; i < 46; i++) {
+      final seed = (i * 37.0 + 11.0) % 97.0;
+      final depth = 0.55 + ((i * 19) % 45) / 100;
+      final baseX = size.width * ((seed / 97) * 1.12 - 0.06);
+      final drift = math.sin((progress * math.pi * 2) + i * 0.7) * 8 * depth;
+      final y =
+          ((progress * (size.height + 80) * depth) + i * 31) %
+              (size.height + 80) -
+          40;
+      final radius = 1.2 + (i % 4) * 0.55;
+      canvas.drawCircle(Offset(baseX + drift, y), radius * depth, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant SeasonalSnowPainter oldDelegate) {
+    return oldDelegate.progress != progress;
   }
 }
 

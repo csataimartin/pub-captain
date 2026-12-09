@@ -43,6 +43,7 @@
 - [x] Fixed tactical compass dial with rotating outer target dot
 - [x] Throttled mobile vibration within 3° target alignment
 - [x] Android browser vibration helper for target alignment
+- [x] Automatic winter-season snowfall animation
 
 ## Git & GitHub Setup
 
