@@ -1,0 +1,25 @@
+name: pub_captain
+description: "PubCaptain — Tactical Pub Navigation"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  geolocator: ^14.1.2
+  permission_handler: ^13.0.2
+  flutter_device_compass: ^2.2.0
+  http: ^1.6.0
+  web: ^1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

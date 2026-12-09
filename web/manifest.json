@@ -1,0 +1,12 @@
+{
+  "name": "PubCaptain",
+  "short_name": "PubCaptain",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0D0D0D",
+  "theme_color": "#0D0D0D",
+  "description": "TACTICAL PUB NAVIGATION",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false,
+  "icons": []
+}

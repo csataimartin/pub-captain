@@ -1,0 +1,1085 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_device_compass/flutter_device_compass.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import 'backend_repository.dart';
+import 'browser_haptic_stub.dart'
+    if (dart.library.html) 'browser_haptic_web.dart';
+import 'browser_compass_stub.dart'
+    if (dart.library.html) 'browser_compass_web.dart';
+import 'models.dart';
+import 'osm_repository.dart';
+import 'venue_repository.dart';
+
+void main() => runApp(const PubCaptainApp());
+
+class PubCaptainApp extends StatelessWidget {
+  const PubCaptainApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'PubCaptain',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: const Color(0xFF0D0D0D),
+        colorScheme: const ColorScheme.dark(
+          surface: Color(0xFF1A1A1A),
+          primary: Color(0xFFD95D39),
+          secondary: Color(0xFFD95D39),
+        ),
+      ),
+      home: const PubCaptainHome(),
+    );
+  }
+}
+
+class PubCaptainHome extends StatefulWidget {
+  const PubCaptainHome({super.key});
+  @override
+  State<PubCaptainHome> createState() => _PubCaptainHomeState();
+}
+
+class _PubCaptainHomeState extends State<PubCaptainHome> {
+  final VenueRepository _repository = kIsWeb
+      ? PubCaptainBackendRepository()
+      : OsmOverpassVenueRepository();
+  final TextEditingController _cityController = TextEditingController();
+  Timer? _debounce;
+  StreamSubscription<Position>? _positionSubscription;
+  StreamSubscription<CompassEvent>? _compassSubscription;
+
+  PubCity? _city;
+  Position? _position;
+  PubVenue? _target;
+  final List<PubVenue> _venues = [];
+  List<PubCity> _cityMatches = [];
+  double _heading = 0;
+  bool _metric = true;
+  bool _permissionGranted = false;
+  bool _loadingVenues = false;
+  String? _venueError;
+  bool _autoDetecting = false;
+  bool _arrived = false;
+  bool _hasNotifiedArrival = false;
+  bool _browserCompassListening = false;
+
+  static const _quickCities = <PubCity>[
+    PubCity(name: 'Budapest', latitude: 47.4979, longitude: 19.0402),
+    PubCity(name: 'Szeged', latitude: 46.2530, longitude: 20.1414),
+    PubCity(name: 'Debrecen', latitude: 47.5316, longitude: 21.6273),
+    PubCity(name: 'Pécs', latitude: 46.0727, longitude: 18.2323),
+    PubCity(name: 'Győr', latitude: 47.6875, longitude: 17.6504),
+  ];
+
+  DateTime? _lastAlignedHaptic;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb) _subscribeCompass();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _positionSubscription?.cancel();
+    _compassSubscription?.cancel();
+    _cityController.dispose();
+    super.dispose();
+  }
+
+  void _subscribeCompass() {
+    final stream = FlutterCompass.events;
+    if (stream == null) return;
+    _compassSubscription = stream.listen((event) {
+      final heading = event.heading;
+      if (heading != null && heading.isFinite) {
+        _updateHeading(heading);
+      }
+    });
+  }
+
+  void _onCityQueryChanged(String value) {
+    _debounce?.cancel();
+    if (value.trim().length < 2) {
+      setState(() => _cityMatches = []);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 700), () async {
+      final matches = await _repository.searchCities(value.trim());
+      if (mounted) setState(() => _cityMatches = matches);
+    });
+  }
+
+  void _selectCity(PubCity city) {
+    setState(() {
+      _city = city;
+      _cityController.text = city.name;
+      _cityMatches = [];
+    });
+  }
+
+  Future<void> _autoDetectCity() async {
+    setState(() => _autoDetecting = true);
+    if (kIsWeb) {
+      await requestBrowserCompassPermission();
+      _startBrowserCompass();
+    }
+    try {
+      await _ensureLocationPermission();
+      if (_position == null) return;
+      final city = await _repository.reverseCity(
+        _position!.latitude,
+        _position!.longitude,
+      );
+      if (city != null) _selectCity(city);
+    } finally {
+      if (mounted) setState(() => _autoDetecting = false);
+    }
+  }
+
+  Future<bool> _ensureLocationPermission() async {
+    if (kIsWeb) {
+      await requestBrowserCompassPermission();
+      LocationPermission location = await Geolocator.checkPermission();
+      if (location == LocationPermission.denied) {
+        location = await Geolocator.requestPermission();
+      }
+      final granted =
+          location == LocationPermission.whileInUse ||
+          location == LocationPermission.always;
+      if (!granted) {
+        setState(() => _permissionGranted = false);
+        return false;
+      }
+      await Permission.location.request();
+    } else {
+      final status = await Permission.locationWhenInUse.request();
+      LocationPermission location = await Geolocator.checkPermission();
+      if (location == LocationPermission.denied) {
+        location = await Geolocator.requestPermission();
+      }
+      if (!status.isGranted ||
+          (location != LocationPermission.whileInUse &&
+              location != LocationPermission.always)) {
+        setState(() => _permissionGranted = false);
+        return false;
+      }
+    }
+
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      setState(() {
+        _position = position;
+        _permissionGranted = true;
+        if (_city != null) {
+          _city = PubCity(
+            name: _city!.name,
+            latitude: position.latitude,
+            longitude: position.longitude,
+          );
+        }
+      });
+    } catch (_) {
+      setState(() => _permissionGranted = false);
+      return false;
+    }
+    _positionSubscription?.cancel();
+    _positionSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 2,
+          ),
+        ).listen((value) {
+          if (!mounted) return;
+          setState(() {
+            _position = value;
+            _updateArrival();
+          });
+        });
+    return true;
+  }
+
+  void _startBrowserCompass() {
+    if (!kIsWeb || _browserCompassListening) return;
+    _browserCompassListening = true;
+    listenForBrowserHeading((heading) {
+      if (mounted) setState(() => _heading = heading);
+    });
+  }
+
+  Future<void> _grantAndEnter() async {
+    if (_city == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SELECT A CITY TO CONTINUE')),
+      );
+      return;
+    }
+    final granted = await _ensureLocationPermission();
+    if (!granted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('LOCATION & COMPASS ACCESS IS REQUIRED')),
+      );
+      return;
+    }
+    if (!kIsWeb) {
+      final hasSensors = await FlutterCompass.hasSensors;
+      if (hasSensors == false) {
+        // Guidance remains usable with GPS bearing and a 0° fallback heading.
+      }
+    } else {
+      _startBrowserCompass();
+    }
+    setState(() {});
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (mounted) await _openPubSheet();
+  }
+
+  Future<void> _fetchVenues({bool forceRefresh = false}) async {
+    if (_city == null) return;
+    if (_venues.isNotEmpty && !forceRefresh) return;
+    setState(() {
+      _loadingVenues = true;
+      _venueError = null;
+    });
+    try {
+      final venues = await _repository.fetchNearbyVenues(_city!);
+      _venues
+        ..clear()
+        ..addAll(_sortVenues(venues));
+      if (venues.isEmpty) {
+        _venueError = 'NO PUBS FOUND WITHIN 5 KM';
+      }
+    } catch (_) {
+      _venueError = 'VENUE SERVICE UNAVAILABLE — TRY REFRESH';
+    } finally {
+      if (mounted) setState(() => _loadingVenues = false);
+    }
+  }
+
+  List<PubVenue> _sortVenues(List<PubVenue> venues) {
+    final position = _position;
+    if (position == null) return venues;
+    venues.sort(
+      (a, b) =>
+          Geolocator.distanceBetween(
+            position.latitude,
+            position.longitude,
+            a.latitude,
+            a.longitude,
+          ).compareTo(
+            Geolocator.distanceBetween(
+              position.latitude,
+              position.longitude,
+              b.latitude,
+              b.longitude,
+            ),
+          ),
+    );
+    return venues;
+  }
+
+  Future<void> _openPubSheet() async {
+    await _fetchVenues();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _VenueSheet(
+        city: _city!,
+        venues: _venues,
+        position: _position,
+        loading: _loadingVenues,
+        error: _venueError,
+        onRefresh: () async {
+          await _fetchVenues(forceRefresh: true);
+          setState(() {});
+        },
+        onChangeCity: () {
+          Navigator.pop(context);
+          setState(() {
+            _target = null;
+            _city = null;
+            _permissionGranted = false;
+          });
+        },
+        onSelect: (venue) {
+          setState(() {
+            _target = venue;
+            _arrived = false;
+            _hasNotifiedArrival = false;
+          });
+          _updateArrival();
+          if (!kIsWeb) HapticFeedback.lightImpact();
+          Navigator.pop(context);
+        },
+      ),
+    );
+  }
+
+  double get _distanceMeters {
+    if (_position == null || _target == null) return 0;
+    return Geolocator.distanceBetween(
+      _position!.latitude,
+      _position!.longitude,
+      _target!.latitude,
+      _target!.longitude,
+    );
+  }
+
+  double get _bearing {
+    if (_position == null || _target == null) return 0;
+    return (Geolocator.bearingBetween(
+                  _position!.latitude,
+                  _position!.longitude,
+                  _target!.latitude,
+                  _target!.longitude,
+                ) %
+                360 +
+            360) %
+        360;
+  }
+
+  void _updateArrival() {
+    if (_target == null) return;
+    final arrived = _distanceMeters <= 15;
+    if (arrived != _arrived) setState(() => _arrived = arrived);
+    if (arrived && !_hasNotifiedArrival) {
+      _hasNotifiedArrival = true;
+      if (!kIsWeb) HapticFeedback.heavyImpact();
+    }
+  }
+
+  String _formatDistance(double meters) {
+    if (!_metric) {
+      if (meters >= 1609.344)
+        return '${(meters / 1609.344).toStringAsFixed(1)}mi';
+      return '${(meters * 3.28084).round()}ft';
+    }
+    if (meters >= 1000) return '${(meters / 1000).toStringAsFixed(1)}km';
+    return '${meters.round()}m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final frame = Scaffold(
+      backgroundColor: const Color(0xFF0D0D0D),
+      body: SafeArea(
+        child: _city == null || !_permissionGranted
+            ? _buildOnboarding()
+            : _buildCompass(),
+      ),
+    );
+    if (!kIsWeb) return frame;
+    return DecoratedBox(
+      decoration: const BoxDecoration(color: Color(0xFF080808)),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430, maxHeight: 900),
+          child: ClipRect(child: frame),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOnboarding() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 38),
+          Center(
+            child: Column(
+              children: [
+                Container(
+                  width: 74,
+                  height: 74,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0xFFD95D39),
+                      width: 2,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.near_me_rounded,
+                    color: Color(0xFFD95D39),
+                    size: 38,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'PUBCAPTAIN',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 4,
+                    fontSize: 21,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'TACTICAL PUB NAVIGATION',
+                  style: TextStyle(
+                    color: Color(0xFF8C8C8C),
+                    letterSpacing: 2.2,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 52),
+          const Text(
+            '01  CITY SELECTION',
+            style: TextStyle(
+              color: Color(0xFFD95D39),
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _cityController,
+            onChanged: _onCityQueryChanged,
+            decoration: InputDecoration(
+              hintText: 'Search city',
+              prefixIcon: const Icon(Icons.search, color: Color(0xFF777777)),
+              filled: true,
+              fillColor: const Color(0xFF1A1A1A),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          if (_cityMatches.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              constraints: const BoxConstraints(maxHeight: 180),
+              decoration: BoxDecoration(
+                color: const Color(0xFF161616),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _cityMatches.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, color: Color(0xFF252525)),
+                itemBuilder: (_, index) => ListTile(
+                  dense: true,
+                  title: Text(
+                    _cityMatches[index].name.toUpperCase(),
+                    style: const TextStyle(fontSize: 12, letterSpacing: 1),
+                  ),
+                  onTap: () => _selectCity(_cityMatches[index]),
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _quickCities.map((city) {
+              final selected = _city?.name == city.name;
+              return ChoiceChip(
+                label: Text(city.name),
+                selected: selected,
+                selectedColor: const Color(0xFFD95D39),
+                onSelected: (_) => _selectCity(city),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          TextButton.icon(
+            onPressed: _autoDetecting ? null : _autoDetectCity,
+            icon: _autoDetecting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.my_location),
+            label: Text(_autoDetecting ? 'LOCATING...' : 'AUTO-DETECT MY CITY'),
+          ),
+          const SizedBox(height: 32),
+          const Text(
+            '02  SENSOR ACCESS',
+            style: TextStyle(
+              color: Color(0xFFD95D39),
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 58,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD95D39),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: _grantAndEnter,
+              icon: const Icon(Icons.radar),
+              label: const Text(
+                'GRANT LOCATION & COMPASS ACCESS',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.1,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompass() {
+    final distance = _formatDistance(_distanceMeters);
+    final bearing = _bearing;
+    final relative = (_bearing - _heading);
+    final normalizedRelative = (relative + 180) % 360 - 180;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 8),
+          child: Row(
+            children: [
+              const Text(
+                'PUBCAPTAIN',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2.2,
+                  fontSize: 12,
+                ),
+              ),
+              const Spacer(),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'CITY: ${_city?.name.toUpperCase() ?? ''}',
+                    style: const TextStyle(
+                      fontSize: 9,
+                      color: Color(0xFF9A9A9A),
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  Text(
+                    'GPS ±${_position?.accuracy.round() ?? 0}m',
+                    style: const TextStyle(
+                      fontSize: 9,
+                      color: Color(0xFF777777),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: Color(0xFF232323)),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                const SizedBox(height: 16),
+                if (_arrived)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2ECC71).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: const Color(0xFF2ECC71)),
+                    ),
+                    child: const Text(
+                      'ARRIVED AT DESTINATION',
+                      style: TextStyle(
+                        color: Color(0xFF2ECC71),
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.4,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ),
+                SizedBox(
+                  height: 300,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(300, 300),
+                        painter: CompassPainter(
+                          relativeDegrees: normalizedRelative,
+                          arrived: _arrived,
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 14,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1A1A1A),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'N',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  distance,
+                  style: const TextStyle(
+                    fontSize: 44,
+                    height: 1,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1.5,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A1A1A),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: Text(
+                    'TARGET: ${_target?.name.toUpperCase() ?? 'NO TARGET'}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _TelemetryCard(
+                        label: 'HEADING',
+                        value: '${_heading.round()}°',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _TelemetryCard(
+                        label: 'BEARING',
+                        value: '${bearing.round()}°',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => setState(() => _metric = !_metric),
+                        borderRadius: BorderRadius.circular(12),
+                        child: _TelemetryCard(
+                          label: 'UNIT',
+                          value: _metric ? 'M' : 'FT',
+                          accent: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (kIsWeb) ...[
+                  const SizedBox(height: 18),
+                  const Text(
+                    'DESKTOP HEADING TEST',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: Color(0xFF777777),
+                      letterSpacing: 1.5,
+                    ),
+                  ),
+                  Slider(
+                    value: _heading,
+                    min: 0,
+                    max: 360,
+                    divisions: 360,
+                    activeColor: const Color(0xFFD95D39),
+                    onChanged: (value) => _updateHeading(value),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: OutlinedButton.icon(
+              onPressed: _openPubSheet,
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              label: const Text(
+                '~ SELECT PUB / CHANGE CITY',
+                style: TextStyle(
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _updateHeading(double heading) {
+    if (!mounted) return;
+    final normalized = (heading % 360 + 360) % 360;
+    setState(() => _heading = normalized);
+
+    if (_target == null) return;
+    final relative = ((_bearing - normalized + 180) % 360) - 180;
+    if (relative.abs() <= 3) {
+      final now = DateTime.now();
+      if (_lastAlignedHaptic == null ||
+          now.difference(_lastAlignedHaptic!) > const Duration(seconds: 2)) {
+        _lastAlignedHaptic = now;
+        if (kIsWeb) {
+          triggerBrowserHaptic();
+        } else {
+          HapticFeedback.lightImpact();
+        }
+      }
+    }
+  }
+}
+
+class _TelemetryCard extends StatelessWidget {
+  const _TelemetryCard({
+    required this.label,
+    required this.value,
+    this.accent = false,
+  });
+  final String label;
+  final String value;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 74,
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1A1A),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: Color(0xFF777777),
+              fontSize: 9,
+              letterSpacing: 1.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            value,
+            style: TextStyle(
+              color: accent ? const Color(0xFFD95D39) : Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class CompassPainter extends CustomPainter {
+  CompassPainter({required this.relativeDegrees, required this.arrived});
+  final double relativeDegrees;
+  final bool arrived;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width * 0.43;
+    final ringColor = arrived
+        ? const Color(0xFF2ECC71)
+        : const Color(0xFFD95D39);
+
+    for (final factor in [0.35, 0.65, 0.86]) {
+      canvas.drawCircle(
+        center,
+        radius * factor,
+        Paint()
+          ..color = const Color(0xFF252525)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = ringColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+
+    for (int degree = 0; degree < 360; degree += 10) {
+      final radians = degree * math.pi / 180;
+      final major = degree % 30 == 0;
+      final outer = radius;
+      final inner = radius - (major ? 12 : 7);
+      final p1 = Offset(
+        center.dx + math.sin(radians) * inner,
+        center.dy - math.cos(radians) * inner,
+      );
+      final p2 = Offset(
+        center.dx + math.sin(radians) * outer,
+        center.dy - math.cos(radians) * outer,
+      );
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..color = major ? const Color(0xFF777777) : const Color(0xFF3A3A3A)
+          ..strokeWidth = major ? 1.5 : 1,
+      );
+    }
+
+    final targetRadians = relativeDegrees * math.pi / 180;
+    final dotRadius = radius + 4;
+    final targetPoint = Offset(
+      center.dx + math.sin(targetRadians) * dotRadius,
+      center.dy - math.cos(targetRadians) * dotRadius,
+    );
+    canvas.drawCircle(
+      targetPoint,
+      10,
+      Paint()
+        ..color = ringColor.withValues(alpha: 0.18)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    canvas.drawCircle(targetPoint, 7, Paint()..color = ringColor);
+    canvas.drawCircle(targetPoint, 3, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant CompassPainter oldDelegate) =>
+      oldDelegate.relativeDegrees != relativeDegrees ||
+      oldDelegate.arrived != arrived;
+}
+
+class _VenueSheet extends StatefulWidget {
+  const _VenueSheet({
+    required this.city,
+    required this.venues,
+    required this.position,
+    required this.loading,
+    required this.error,
+    required this.onRefresh,
+    required this.onChangeCity,
+    required this.onSelect,
+  });
+  final PubCity city;
+  final List<PubVenue> venues;
+  final Position? position;
+  final bool loading;
+  final String? error;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onChangeCity;
+  final ValueChanged<PubVenue> onSelect;
+
+  @override
+  State<_VenueSheet> createState() => _VenueSheetState();
+}
+
+class _VenueSheetState extends State<_VenueSheet> {
+  String _filter = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.venues
+        .where(
+          (venue) => venue.name.toLowerCase().contains(_filter.toLowerCase()),
+        )
+        .toList();
+    return Container(
+      height: MediaQuery.sizeOf(context).height * 0.72,
+      decoration: const BoxDecoration(
+        color: Color(0xFF111111),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 9),
+          Container(
+            width: 42,
+            height: 4,
+            decoration: BoxDecoration(
+              color: const Color(0xFF555555),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'ACTIVE CITY: ${widget.city.name.toUpperCase()}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.4,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: widget.onChangeCity,
+                  child: const Text('CHANGE CITY'),
+                ),
+                IconButton(
+                  onPressed: () async {
+                    await widget.onRefresh();
+                    if (mounted) setState(() {});
+                  },
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: TextField(
+              onChanged: (value) => setState(() => _filter = value),
+              decoration: InputDecoration(
+                hintText: 'Filter pubs and bars',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: const Color(0xFF1A1A1A),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: widget.loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: Color(0xFFD95D39)),
+                  )
+                : filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      widget.error ?? 'NO VENUES FOUND',
+                      style: const TextStyle(
+                        letterSpacing: 1.5,
+                        color: Color(0xFF777777),
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    itemBuilder: (_, index) {
+                      final venue = filtered[index];
+                      final meters = widget.position == null
+                          ? 0
+                          : Geolocator.distanceBetween(
+                              widget.position!.latitude,
+                              widget.position!.longitude,
+                              venue.latitude,
+                              venue.longitude,
+                            );
+                      final distance = meters >= 1000
+                          ? '${(meters / 1000).toStringAsFixed(1)} km'
+                          : '${meters.round()} m';
+                      return ListTile(
+                        tileColor: const Color(0xFF1A1A1A),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        title: Text(
+                          venue.name.toUpperCase(),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            fontSize: 13,
+                          ),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            venue.category,
+                            style: const TextStyle(
+                              color: Color(0xFFD95D39),
+                              fontSize: 9,
+                              letterSpacing: 1.8,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                        trailing: Text(
+                          distance,
+                          style: const TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                        onTap: () => widget.onSelect(venue),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
