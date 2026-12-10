@@ -45,6 +45,7 @@
 - [x] Persisted appearance preference
 - [x] Modern dark Apple-style target arrow compass
 - [x] Modern-only winter snowfall mode
+- [x] Pirate warm brown/parchment background theme
 
 ## Git & GitHub Setup
 

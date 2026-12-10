@@ -31,6 +31,7 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - Automatic winter-season snowfall animation from December through February
 - Appearance mode menu with Pirate Compass and Modern Find My-style arrow compass; preference persists across launches
 - Modern dark mode keeps winter snowfall; Pirate brass mode uses the antique compass face
+- Pirate appearance uses warm brown/parchment backgrounds; Modern appearance retains matte-black surfaces and winter snowfall
 
 ## Architecture
 
@@ -101,6 +102,7 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 - 2026-12-10 — Replaced the tactical radar dial with an antique pirate brass compass, cardinal markings, and a target-bearing needle.
 - 2026-12-10 — Added appearance mode menu with Pirate Compass and Modern Find My-style arrow compass; preference persists across launches.
 - 2026-12-10 — Modern dark mode keeps winter snowfall; Pirate brass mode uses the antique compass face.
+- 2026-12-10 — Updated Pirate appearance to warm brown/parchment backgrounds while preserving Modern matte-black snowfall.
 - 2026-12-10 — Added Pirate/Modern appearance selection, persistent preferences, Apple-style dark target arrow, and mode-specific snowfall behavior.
 
 ## Hosted PHP Backend

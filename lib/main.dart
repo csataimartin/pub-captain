@@ -345,6 +345,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
           if (!kIsWeb) HapticFeedback.lightImpact();
           Navigator.pop(context);
         },
+        surfaceColor: _modeSurface,
       ),
     );
   }
@@ -414,6 +415,16 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     _refreshSnowAnimation();
     await _savePreferences();
   }
+
+  Color get _modeBackground => _appearanceMode == AppearanceMode.pirate
+      ? const Color(0xFF21170F)
+      : const Color(0xFF0D0D0D);
+  Color get _modeOuterBackground => _appearanceMode == AppearanceMode.pirate
+      ? const Color(0xFF17100B)
+      : const Color(0xFF080808);
+  Color get _modeSurface => _appearanceMode == AppearanceMode.pirate
+      ? const Color(0xFF302318)
+      : const Color(0xFF1A1A1A);
 
   Future<void> _savePreferences() async {
     final prefs = await SharedPreferences.getInstance();
@@ -487,7 +498,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
           : _buildCompass(),
     );
     final frame = Scaffold(
-      backgroundColor: const Color(0xFF0D0D0D),
+      backgroundColor: _modeBackground,
       body: _isWinterSeason && _appearanceMode == AppearanceMode.modern
           ? Stack(
               fit: StackFit.expand,
@@ -509,7 +520,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     );
     if (!kIsWeb) return frame;
     return DecoratedBox(
-      decoration: const BoxDecoration(color: Color(0xFF080808)),
+      decoration: BoxDecoration(color: _modeOuterBackground),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 430, maxHeight: 900),
@@ -618,7 +629,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
               hintText: 'Search city',
               prefixIcon: const Icon(Icons.search, color: Color(0xFF777777)),
               filled: true,
-              fillColor: const Color(0xFF1A1A1A),
+              fillColor: _modeSurface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -1340,6 +1351,7 @@ class _VenueSheet extends StatefulWidget {
     required this.onRefresh,
     required this.onChangeCity,
     required this.onSelect,
+    required this.surfaceColor,
   });
   final PubCity city;
   final List<PubVenue> venues;
@@ -1349,6 +1361,7 @@ class _VenueSheet extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final VoidCallback onChangeCity;
   final ValueChanged<PubVenue> onSelect;
+  final Color surfaceColor;
 
   @override
   State<_VenueSheet> createState() => _VenueSheetState();
@@ -1366,9 +1379,9 @@ class _VenueSheetState extends State<_VenueSheet> {
         .toList();
     return Container(
       height: MediaQuery.sizeOf(context).height * 0.72,
-      decoration: const BoxDecoration(
-        color: Color(0xFF111111),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: widget.surfaceColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         children: [
@@ -1459,7 +1472,7 @@ class _VenueSheetState extends State<_VenueSheet> {
                           ? '${(meters / 1000).toStringAsFixed(1)} km'
                           : '${meters.round()} m';
                       return ListTile(
-                        tileColor: const Color(0xFF1A1A1A),
+                        tileColor: widget.surfaceColor,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
