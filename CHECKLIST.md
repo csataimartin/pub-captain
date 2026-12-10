@@ -17,7 +17,7 @@
 - [x] Cached venues and explicit refresh
 - [x] Local distance sorting and bearing calculations
 - [x] Searchable draggable venue bottom sheet
-- [x] Custom radar compass painter
+- [x] Antique pirate-style brass compass face with cardinal markings
 - [x] Heading, bearing, unit, and distance telemetry
 - [x] 15 m / 50 ft arrival detection
 - [x] Haptic arrival and selection feedback guards
@@ -40,11 +40,7 @@
 - [x] Venue cache-bypass parameter for fresh testing
 - [x] Live GPS-centered 5 km venue discovery
 - [x] Close-distance Nominatim pub/bar bounded fallback
-- [x] Fixed tactical compass dial with rotating outer target dot
-- [x] Throttled mobile vibration within 3° target alignment
-- [x] Android browser vibration helper for target alignment
 - [x] Automatic winter-season snowfall animation
-- [x] 0° north marker fixed at the top of the compass dial
 
 ## Git & GitHub Setup
 

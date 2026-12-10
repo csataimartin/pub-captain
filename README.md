@@ -16,7 +16,7 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - One-fetch venue caching with explicit refresh control
 - Local distance sorting and bearing calculation
 - Draggable, searchable pub selection bottom sheet
-- Custom-painted radar compass with smooth target needle and 0°/360° normalization
+- Custom-painted antique pirate brass compass with cardinal markings and target-bearing needle
 - Live heading, bearing, GPS accuracy, distance, meters/feet unit toggle
 - 15 meter / 50 foot arrival detection with green ring and heavy haptic impact
 - Responsive 430 px tactical frame on wide web displays
@@ -27,7 +27,6 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - Auto-detect city now starts browser compass permission and heading listening in the same user gesture
 - Overpass mirrors run in parallel with 6-second limits for faster pub/bar loading
 - Venue discovery now centers on live GPS coordinates and includes close pubs within 5 km using bounded Nominatim fallback searches.
-- Fixed-ring compass with an outer moving target marker and throttled alignment vibration within 3° of the active target
 - Compass target alignment triggers native haptics on mobile apps and navigator vibration on supported Android browsers; iOS Safari may not expose Web vibration hardware.
 - Automatic winter-season snowfall animation from December through February
 
@@ -97,6 +96,7 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 - 2026-12-10 — Added browser vibration when the outer target dot reaches compass 0° alignment, using the Web Vibration API where supported.
 - 2026-12-10 — Added automatic winter snowfall animation for December through February.
 - 2026-12-10 — Corrected the 0° compass north marker to the top edge of the dial.
+- 2026-12-10 — Replaced the tactical radar dial with an antique pirate brass compass, cardinal markings, and a target-bearing needle.
 
 ## Hosted PHP Backend
 

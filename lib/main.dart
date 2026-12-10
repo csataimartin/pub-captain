@@ -673,26 +673,6 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
                           arrived: _arrived,
                         ),
                       ),
-                      Positioned(
-                        top: 14,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1A1A1A),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Text(
-                            'N',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -907,34 +887,67 @@ class CompassPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width * 0.43;
-    final ringColor = arrived
-        ? const Color(0xFF2ECC71)
-        : const Color(0xFFD95D39);
+    const brass = Color(0xFFC8A44D);
+    const darkBrass = Color(0xFF7A5A26);
+    const parchment = Color(0xFF24201A);
+    final accent = arrived ? const Color(0xFF2ECC71) : const Color(0xFFD95D39);
 
-    for (final factor in [0.35, 0.65, 0.86]) {
-      canvas.drawCircle(
-        center,
-        radius * factor,
-        Paint()
-          ..color = const Color(0xFF252525)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1,
-      );
-    }
     canvas.drawCircle(
       center,
-      radius,
+      radius + 12,
+      Paint()..color = const Color(0xFF090909),
+    );
+    canvas.drawCircle(
+      center,
+      radius + 10,
       Paint()
-        ..color = ringColor
+        ..color = const Color(0xFF17130E)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawCircle(
+      center,
+      radius + 8,
+      Paint()
+        ..color = darkBrass
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+    canvas.drawCircle(
+      center,
+      radius + 3,
+      Paint()
+        ..color = brass
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );
+    canvas.drawCircle(
+      center,
+      radius - 2,
+      Paint()
+        ..color = parchment
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawCircle(
+      center,
+      radius - 5,
+      Paint()
+        ..color = const Color(0xFFAA8A44)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
 
-    for (int degree = 0; degree < 360; degree += 10) {
+    for (int degree = 0; degree < 360; degree += 5) {
       final radians = degree * math.pi / 180;
       final major = degree % 30 == 0;
-      final outer = radius;
-      final inner = radius - (major ? 12 : 7);
+      final cardinal = degree % 90 == 0;
+      final inner =
+          radius -
+          (cardinal
+              ? 20
+              : major
+              ? 14
+              : 8);
+      final outer = radius - 3;
       final p1 = Offset(
         center.dx + math.sin(radians) * inner,
         center.dy - math.cos(radians) * inner,
@@ -947,26 +960,89 @@ class CompassPainter extends CustomPainter {
         p1,
         p2,
         Paint()
-          ..color = major ? const Color(0xFF777777) : const Color(0xFF3A3A3A)
-          ..strokeWidth = major ? 1.5 : 1,
+          ..color = cardinal ? brass : const Color(0xFF6F654C)
+          ..strokeWidth = cardinal
+              ? 2.2
+              : major
+              ? 1.4
+              : 0.7,
       );
     }
 
-    final targetRadians = relativeDegrees * math.pi / 180;
-    final dotRadius = radius + 4;
-    final targetPoint = Offset(
-      center.dx + math.sin(targetRadians) * dotRadius,
-      center.dy - math.cos(targetRadians) * dotRadius,
-    );
-    canvas.drawCircle(
-      targetPoint,
-      10,
-      Paint()
-        ..color = ringColor.withValues(alpha: 0.18)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-    );
-    canvas.drawCircle(targetPoint, 7, Paint()..color = ringColor);
-    canvas.drawCircle(targetPoint, 3, Paint()..color = Colors.white);
+    void drawCardinal(String label, double degree, double distance) {
+      final radians = degree * math.pi / 180;
+      final position = Offset(
+        center.dx + math.sin(radians) * distance,
+        center.dy - math.cos(radians) * distance,
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            color: brass,
+            fontSize: 21,
+            fontFamily: 'serif',
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, position - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    drawCardinal('N', 0, radius - 40);
+    drawCardinal('E', 90, radius - 40);
+    drawCardinal('S', 180, radius - 40);
+    drawCardinal('W', 270, radius - 40);
+
+    for (int degree = 0; degree < 360; degree += 45) {
+      final radians = degree * math.pi / 180;
+      final outer = radius - 35;
+      final inner = radius - 78;
+      final p1 = Offset(
+        center.dx + math.sin(radians) * inner,
+        center.dy - math.cos(radians) * inner,
+      );
+      final p2 = Offset(
+        center.dx + math.sin(radians) * outer,
+        center.dy - math.cos(radians) * outer,
+      );
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..color = const Color(0xFF8E7845)
+          ..strokeWidth = 1.2,
+      );
+    }
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(relativeDegrees * math.pi / 180);
+
+    final north = Path()
+      ..moveTo(0, -radius * 0.68)
+      ..lineTo(-9, -18)
+      ..lineTo(0, 5)
+      ..lineTo(9, -18)
+      ..close();
+    canvas.drawShadow(north, Colors.black, 4, true);
+    canvas.drawPath(north, Paint()..color = accent);
+
+    final south = Path()
+      ..moveTo(0, radius * 0.68)
+      ..lineTo(-7, 18)
+      ..lineTo(0, -5)
+      ..lineTo(7, 18)
+      ..close();
+    canvas.drawPath(south, Paint()..color = const Color(0xFFD0C49A));
+
+    canvas.restore();
+
+    canvas.drawCircle(center, 13, Paint()..color = darkBrass);
+    canvas.drawCircle(center, 9, Paint()..color = brass);
+    canvas.drawCircle(center, 4, Paint()..color = accent);
   }
 
   @override
