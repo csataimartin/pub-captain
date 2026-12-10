@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_device_compass/flutter_device_compass.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend_repository.dart';
 import 'browser_haptic_stub.dart'
@@ -86,6 +87,8 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
 
   DateTime? _lastAlignedHaptic;
 
+  AppearanceMode _appearanceMode = AppearanceMode.pirate;
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +100,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     );
     if (_isWinterSeason) _snowController.repeat();
     if (!kIsWeb) _subscribeCompass();
+    _loadPreferences();
   }
 
   @override
@@ -388,6 +392,93 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     return '${meters.round()}m';
   }
 
+  Future<void> _loadPreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    final modeIndex = prefs.getInt('appearance_mode') ?? 0;
+    setState(() {
+      _appearanceMode = AppearanceMode.values[modeIndex];
+    });
+    _refreshSnowAnimation();
+  }
+
+  void _refreshSnowAnimation() {
+    if (_isWinterSeason && _appearanceMode == AppearanceMode.modern) {
+      if (!_snowController.isAnimating) _snowController.repeat();
+    } else {
+      _snowController.stop();
+    }
+  }
+
+  Future<void> _setAppearanceMode(AppearanceMode mode) async {
+    setState(() => _appearanceMode = mode);
+    _refreshSnowAnimation();
+    await _savePreferences();
+  }
+
+  Future<void> _savePreferences() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('appearance_mode', _appearanceMode.index);
+  }
+
+  Future<void> _showAppearanceMenu() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF111111),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'APPEARANCE',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _AppearanceCard(
+                      title: 'PIRATE COMPASS',
+                      subtitle: 'Brass & parchment',
+                      icon: Icons.explore_rounded,
+                      selected: _appearanceMode == AppearanceMode.pirate,
+                      onTap: () async {
+                        await _setAppearanceMode(AppearanceMode.pirate);
+                        setSheetState(() {});
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _AppearanceCard(
+                      title: 'MODERN DARK',
+                      subtitle: 'Find My arrow',
+                      icon: Icons.navigation_rounded,
+                      selected: _appearanceMode == AppearanceMode.modern,
+                      onTap: () async {
+                        await _setAppearanceMode(AppearanceMode.modern);
+                        setSheetState(() {});
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final screen = SafeArea(
@@ -397,7 +488,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     );
     final frame = Scaffold(
       backgroundColor: const Color(0xFF0D0D0D),
-      body: _isWinterSeason
+      body: _isWinterSeason && _appearanceMode == AppearanceMode.modern
           ? Stack(
               fit: StackFit.expand,
               children: [
@@ -475,7 +566,41 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
               ],
             ),
           ),
-          const SizedBox(height: 52),
+          const SizedBox(height: 32),
+          const Text(
+            '00  APPEARANCE',
+            style: TextStyle(
+              color: Color(0xFFD95D39),
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _AppearanceCard(
+                  title: 'PIRATE COMPASS',
+                  subtitle: 'Brass & parchment',
+                  icon: Icons.explore_rounded,
+                  selected: _appearanceMode == AppearanceMode.pirate,
+                  onTap: () => _setAppearanceMode(AppearanceMode.pirate),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _AppearanceCard(
+                  title: 'MODERN DARK',
+                  subtitle: 'Find My arrow',
+                  icon: Icons.navigation_rounded,
+                  selected: _appearanceMode == AppearanceMode.modern,
+                  onTap: () => _setAppearanceMode(AppearanceMode.modern),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
           const Text(
             '01  CITY SELECTION',
             style: TextStyle(
@@ -629,6 +754,12 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
                   ),
                 ],
               ),
+              const Spacer(),
+              IconButton(
+                tooltip: 'Appearance',
+                onPressed: _showAppearanceMenu,
+                icon: const Icon(Icons.palette_outlined, size: 18),
+              ),
             ],
           ),
         ),
@@ -668,10 +799,15 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
                     children: [
                       CustomPaint(
                         size: const Size(300, 300),
-                        painter: CompassPainter(
-                          relativeDegrees: normalizedRelative,
-                          arrived: _arrived,
-                        ),
+                        painter: _appearanceMode == AppearanceMode.modern
+                            ? ModernArrowPainter(
+                                relativeDegrees: normalizedRelative,
+                                arrived: _arrived,
+                              )
+                            : CompassPainter(
+                                relativeDegrees: normalizedRelative,
+                                arrived: _arrived,
+                              ),
                       ),
                     ],
                   ),
@@ -849,6 +985,66 @@ class _TelemetryCard extends StatelessWidget {
   }
 }
 
+class _AppearanceCard extends StatelessWidget {
+  const _AppearanceCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = selected ? const Color(0xFFD95D39) : const Color(0xFF343434);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 92,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF181818),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: accent, width: selected ? 1.5 : 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              icon,
+              color: selected
+                  ? const Color(0xFFD95D39)
+                  : const Color(0xFF777777),
+              size: 22,
+            ),
+            const Spacer(),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.8,
+                color: selected ? Colors.white : const Color(0xFFAAAAAA),
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              style: const TextStyle(fontSize: 8, color: Color(0xFF777777)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SeasonalSnowPainter extends CustomPainter {
   SeasonalSnowPainter({required this.progress});
 
@@ -876,6 +1072,89 @@ class SeasonalSnowPainter extends CustomPainter {
   bool shouldRepaint(covariant SeasonalSnowPainter oldDelegate) {
     return oldDelegate.progress != progress;
   }
+}
+
+class ModernArrowPainter extends CustomPainter {
+  ModernArrowPainter({required this.relativeDegrees, required this.arrived});
+  final double relativeDegrees;
+  final bool arrived;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width * 0.43;
+    final accent = arrived ? const Color(0xFF2ECC71) : const Color(0xFF5D9EFF);
+
+    canvas.drawCircle(center, radius, Paint()..color = const Color(0xFF151515));
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = const Color(0xFF343434)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+
+    for (final factor in [0.28, 0.58, 0.82]) {
+      canvas.drawCircle(
+        center,
+        radius * factor,
+        Paint()
+          ..color = const Color(0xFF292929)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+
+    for (int degree = 0; degree < 360; degree += 15) {
+      final radians = degree * math.pi / 180;
+      final major = degree % 90 == 0;
+      final p1 = Offset(
+        center.dx + math.sin(radians) * (radius - (major ? 18 : 10)),
+        center.dy - math.cos(radians) * (radius - (major ? 18 : 10)),
+      );
+      final p2 = Offset(
+        center.dx + math.sin(radians) * (radius - 4),
+        center.dy - math.cos(radians) * (radius - 4),
+      );
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..color = major ? const Color(0xFF777777) : const Color(0xFF404040)
+          ..strokeWidth = major ? 1.8 : 1,
+      );
+    }
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(relativeDegrees * math.pi / 180);
+
+    final arrow = Path()
+      ..moveTo(0, -radius * 0.74)
+      ..lineTo(-27, 52)
+      ..quadraticBezierTo(0, 38, 27, 52)
+      ..close();
+    canvas.drawShadow(arrow, accent, 14, true);
+    canvas.drawPath(arrow, Paint()..color = accent);
+
+    final whiteCore = Path()
+      ..moveTo(0, -radius * 0.68)
+      ..lineTo(-8, 20)
+      ..lineTo(0, 10)
+      ..lineTo(8, 20)
+      ..close();
+    canvas.drawPath(whiteCore, Paint()..color = Colors.white);
+
+    canvas.restore();
+    canvas.drawCircle(center, 7, Paint()..color = Colors.white);
+    canvas.drawCircle(center, 3, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(covariant ModernArrowPainter oldDelegate) =>
+      oldDelegate.relativeDegrees != relativeDegrees ||
+      oldDelegate.arrived != arrived;
 }
 
 class CompassPainter extends CustomPainter {
@@ -1218,3 +1497,5 @@ class _VenueSheetState extends State<_VenueSheet> {
     );
   }
 }
+
+enum AppearanceMode { pirate, modern }

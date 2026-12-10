@@ -41,6 +41,10 @@
 - [x] Live GPS-centered 5 km venue discovery
 - [x] Close-distance Nominatim pub/bar bounded fallback
 - [x] Automatic winter-season snowfall animation
+- [x] Pirate/Modern appearance mode selector
+- [x] Persisted appearance preference
+- [x] Modern dark Apple-style target arrow compass
+- [x] Modern-only winter snowfall mode
 
 ## Git & GitHub Setup
 

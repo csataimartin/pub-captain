@@ -29,6 +29,8 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - Venue discovery now centers on live GPS coordinates and includes close pubs within 5 km using bounded Nominatim fallback searches.
 - Compass target alignment triggers native haptics on mobile apps and navigator vibration on supported Android browsers; iOS Safari may not expose Web vibration hardware.
 - Automatic winter-season snowfall animation from December through February
+- Appearance mode menu with Pirate Compass and Modern Find My-style arrow compass; preference persists across launches
+- Modern dark mode keeps winter snowfall; Pirate brass mode uses the antique compass face
 
 ## Architecture
 
@@ -97,6 +99,9 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 - 2026-12-10 — Added automatic winter snowfall animation for December through February.
 - 2026-12-10 — Corrected the 0° compass north marker to the top edge of the dial.
 - 2026-12-10 — Replaced the tactical radar dial with an antique pirate brass compass, cardinal markings, and a target-bearing needle.
+- 2026-12-10 — Added appearance mode menu with Pirate Compass and Modern Find My-style arrow compass; preference persists across launches.
+- 2026-12-10 — Modern dark mode keeps winter snowfall; Pirate brass mode uses the antique compass face.
+- 2026-12-10 — Added Pirate/Modern appearance selection, persistent preferences, Apple-style dark target arrow, and mode-specific snowfall behavior.
 
 ## Hosted PHP Backend
 
