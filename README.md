@@ -33,7 +33,7 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - Modern dark mode keeps winter snowfall; Pirate brass mode uses the antique compass face
 - Pirate appearance uses warm brown/parchment backgrounds; Modern appearance retains matte-black surfaces and winter snowfall
 - Hungarian pub-tour planner on Web, Android, and iOS, with automatic nearest-neighbour + 2-opt selection and manual pub search/reordering
-- Saved tours use the shared PHP API, support read-only share links, and render OSM walking routes on an interactive map
+- Saved tours use the shared PHP API, support read-only share links, and render OSM walking routes on an interactive map; venue search falls back to bounded Nominatim results when Overpass is unavailable
 - OpenRouteService foot-walking directions are optional; clearly labelled distance/time estimates are used when routing is unconfigured or unavailable
 
 ## Architecture
@@ -128,6 +128,7 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 ## Changelog / Feature History
 
 - 2026-12-13 — Added cross-platform Kocsmatúra planning, shared PHP tour storage/API, 2-opt automatic ordering, editable OSM maps, share links, and optional OpenRouteService walking routes with estimate fallback.
+- 2026-12-13 — Added bounded Nominatim fallback for tour venue searches when Overpass is unavailable, with results filtered to the selected radius.
 - 2026-12-09 — Fixed production Web PWA iOS Safari compass permission, webkit heading support, and Overpass venue retrieval fallback.
 - 2026-12-09 — Fixed Web GPS timeout handling, Overpass/Nominatim venue fallback, and production venue error reporting.
 - 2026-12-09 — Fixed auto-detect browser compass startup and parallelized Overpass venue loading for faster mobile PWA results.

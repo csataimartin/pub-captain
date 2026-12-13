@@ -50,6 +50,7 @@
 - [x] Automatic nearest-neighbour pub selection with 2-opt refinement and insufficient-results errors
 - [x] Manual pub search/map selection, stop removal, and drag reordering
 - [x] Shared PHP tour API with owner-token writes and JSON-file persistence
+- [x] Tour venue lookup falls back to bounded Nominatim results when Overpass is unavailable
 - [x] Optional OpenRouteService walking routes and labelled estimate fallback
 - [x] Interactive OSM tour map, leg/total stats, and estimated arrival times
 - [x] Read-only tour share links and saved tour management

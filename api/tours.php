@@ -87,7 +87,6 @@ function pc_tour_venues(array $start, int $radius): array {
     $data = pc_http_get($endpoint . '?' . http_build_query(['data' => $query]));
     if ($data !== null) break;
   }
-  if ($data === null) pc_send_json(502, ['error' => 'Pub search is temporarily unavailable']);
   $venues = [];
   foreach (($data['elements'] ?? []) as $element) {
     $tags = $element['tags'] ?? [];
@@ -105,6 +104,44 @@ function pc_tour_venues(array $start, int $radius): array {
       'longitude' => (float) $longitude,
     ];
   }
+  $nominatimAvailable = false;
+  if (count($venues) === 0) {
+    $latitudeDelta = $radius / 111320;
+    $longitudeDelta = min(180.0, $radius / (111320 * max(0.01, cos(deg2rad($start['latitude'])))));
+    $west = max(-180.0, $start['longitude'] - $longitudeDelta);
+    $east = min(180.0, $start['longitude'] + $longitudeDelta);
+    $south = max(-90.0, $start['latitude'] - $latitudeDelta);
+    $north = min(90.0, $start['latitude'] + $latitudeDelta);
+    foreach ([['pub', 'PUB'], ['bar', 'BAR']] as $search) {
+      $rows = pc_http_get('https://nominatim.openstreetmap.org/search?' . http_build_query([
+        'q' => $search[0],
+        'format' => 'json',
+        'addressdetails' => '1',
+        'limit' => '50',
+        'bounded' => '1',
+        'viewbox' => $west . ',' . $north . ',' . $east . ',' . $south,
+      ]));
+      if ($rows === null) continue;
+      $nominatimAvailable = true;
+      foreach ($rows as $row) {
+        $latitude = $row['lat'] ?? null;
+        $longitude = $row['lon'] ?? null;
+        if (!is_numeric($latitude) || !is_numeric($longitude)) continue;
+        $venue = ['latitude' => (float) $latitude, 'longitude' => (float) $longitude];
+        if (pc_tour_distance($start, $venue) > $radius) continue;
+        $name = trim((string) ($row['name'] ?? ''));
+        if ($name === '') $name = trim(explode(',', (string) ($row['display_name'] ?? 'Unnamed Venue'))[0]);
+        $venues[] = [
+          'id' => 'nominatim-' . (string) ($row['place_id'] ?? uniqid()),
+          'name' => $name !== '' ? $name : 'Unnamed Venue',
+          'category' => $search[1],
+          'latitude' => $venue['latitude'],
+          'longitude' => $venue['longitude'],
+        ];
+      }
+    }
+  }
+  if ($data === null && !$nominatimAvailable) pc_send_json(502, ['error' => 'Pub search is temporarily unavailable']);
   if (count($venues) > 0) pc_cache_write('tour-venues', $parts, $venues);
   return $venues;
 }
