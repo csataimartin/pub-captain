@@ -1,4 +1,7 @@
 Options -Indexes
-<FilesMatch "\.(json|tmp)\.?">
+RewriteEngine On
+RewriteRule ^tours/([a-f0-9]{32})/(stops|route)$ tours.php?id=$1&action=$2 [QSA,L]
+RewriteRule ^tours(?:/([a-f0-9]{32}))?$ tours.php?id=$1 [QSA,L]
+<FilesMatch "\.(json|lock|tmp)([-.]|$)">
   Require all denied
 </FilesMatch>
