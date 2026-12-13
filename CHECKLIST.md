@@ -46,6 +46,14 @@
 - [x] Modern dark Apple-style target arrow compass
 - [x] Modern-only winter snowfall mode
 - [x] Pirate warm brown/parchment background theme
+- [x] Kocsmatúra screen on Flutter Web, Android, and iOS
+- [x] Automatic nearest-neighbour pub selection with 2-opt refinement and insufficient-results errors
+- [x] Manual pub search/map selection, stop removal, and drag reordering
+- [x] Shared PHP tour API with owner-token writes and JSON-file persistence
+- [x] Optional OpenRouteService walking routes and labelled estimate fallback
+- [x] Interactive OSM tour map, leg/total stats, and estimated arrival times
+- [x] Read-only tour share links and saved tour management
+- [x] PHP selector edge-case test cases added
 
 ## Git & GitHub Setup
 
@@ -73,10 +81,22 @@
 
 ## Build & Deployment
 
-- [ ] Run `flutter analyze` and fix remaining diagnostics
-- [ ] Run `flutter build web` and upload `build/web` via FTP/Cyberduck
+- [x] Run `flutter analyze` and fix remaining diagnostics
+- [x] Run `flutter test`
+- [x] Run `flutter build web`
+- [ ] Upload `build/web` via FTP/Cyberduck
 - [ ] Build Android APK
 - [ ] Build Android App Bundle
 - [ ] Archive iOS application in Xcode
 - [ ] Configure production app store listings
 - [ ] Deploy `api/` beside `build/web` on HTTPS hosting
+
+## Pub Tour Release Follow-up
+
+- [ ] Run `php api/tests/tour_planner_test.php` on a PHP 8 host (PHP CLI is not installed in the current development environment)
+- [ ] Set `ORS_API_KEY` in the PHP host environment and confirm real walking directions; estimates work without it
+- [ ] Configure `PUBCAPTAIN_API_BASE_URL` and `PUBCAPTAIN_PUBLIC_URL` for mobile release builds
+- [ ] Confirm PHP host has Apache `mod_rewrite` enabled and can write `api/cache/tours/`
+- [ ] Test tour creation, edit, delete, and shared read-only links on a deployed PHP host
+- [ ] Test the new flow on physical Android and iOS devices
+- [ ] Push `feature/pub-tour` and open a PR against `main`

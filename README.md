@@ -32,6 +32,9 @@ PubCaptain is a universal Flutter application for iOS, Android, and Web PWA that
 - Appearance mode menu with Pirate Compass and Modern Find My-style arrow compass; preference persists across launches
 - Modern dark mode keeps winter snowfall; Pirate brass mode uses the antique compass face
 - Pirate appearance uses warm brown/parchment backgrounds; Modern appearance retains matte-black surfaces and winter snowfall
+- Hungarian pub-tour planner on Web, Android, and iOS, with automatic nearest-neighbour + 2-opt selection and manual pub search/reordering
+- Saved tours use the shared PHP API, support read-only share links, and render OSM walking routes on an interactive map
+- OpenRouteService foot-walking directions are optional; clearly labelled distance/time estimates are used when routing is unconfigured or unavailable
 
 ## Architecture
 
@@ -41,11 +44,47 @@ lib/
 ├── models.dart                 PubCity and PubVenue domain models
 ├── venue_repository.dart       Abstract VenueRepository interface
 ├── osm_repository.dart         Nominatim + Overpass implementation
+├── tour_models.dart             Tour, stop, and walking-route domain models
+├── tour_repository.dart         Shared PHP tours API client
+├── tour_screen.dart              Pub-tour setup, saved tours, map, and editor
 ├── browser_compass_stub.dart   Non-web browser compass fallback
 └── browser_compass_web.dart    Web DeviceOrientationEvent integration
 ```
 
 The repository boundary allows providers such as Google Places to replace `OsmOverpassVenueRepository` without changing UI code.
+Tour selection and ordering live in the independent PHP module `api/tour_planner.php`; both Flutter clients use the same `api/tours.php` service.
+
+## Pub Tours
+
+Open **Kocsmatúra** from the compass screen to make an automatic or manual walking tour. Automatic planning selects nearby pubs from OpenStreetMap within the chosen radius, starts with nearest-neighbour ordering, and improves the order with 2-opt. Manual tours let you search/map-select venues and reorder or remove stops. Saved tours show a route map, per-leg and total distance/time, and estimated arrival times.
+
+Tour records are stored as JSON under `api/cache/tours/`; the PHP host must allow this directory to be created and written by the web server. The `.htaccess` rules protect those records and route `/api/tours/...` URLs to the API. Tour lists and edits are protected by a random owner token stored in that browser/app installation. A share link exposes the selected tour as read-only to anyone who has the link; there are no user accounts or database in this project.
+
+For real pedestrian directions, set `ORS_API_KEY` in the PHP hosting environment. The API calls OpenRouteService's `foot-walking` profile without exposing the key to clients. If the key is absent, the request fails, or no route is returned, the tour remains usable with straight-line × 1.3 walking estimates and a visible warning. OpenStreetMap venue records in the current repository do not include reliable ratings or opening hours, so those filters are not shown.
+
+The web app uses its same-origin `/api/` endpoint. Mobile builds must be configured with the deployed API URL and the public web URL used in share links:
+
+```bash
+flutter run -d android \
+  --dart-define=PUBCAPTAIN_API_BASE_URL=https://example.com/api/ \
+  --dart-define=PUBCAPTAIN_PUBLIC_URL=https://example.com/
+```
+
+Use the corresponding `flutter build` command and the same `--dart-define` values when producing a mobile release. See `.env.example` for the variables. Enable Apache `mod_rewrite`, keep `api/cache/` writable, and set `ORS_API_KEY` in the PHP host environment (the example file is documentation, not automatically loaded by PHP).
+
+Tour API:
+
+```text
+GET    /api/tours
+POST   /api/tours
+GET    /api/tours/:id
+PUT    /api/tours/:id/stops
+POST   /api/tours/:id/route
+DELETE /api/tours/:id
+GET    /api/tours.php?resource=venues&latitude=...&longitude=...&radius=5000
+```
+
+Run the Flutter checks with `flutter analyze`, `flutter test`, and `flutter build web`. Run the selector edge-case tests with `php api/tests/tour_planner_test.php`.
 
 ## Local Setup
 
@@ -88,6 +127,7 @@ Use Conventional Commits such as `feat:`, `fix:`, and `docs:`.
 
 ## Changelog / Feature History
 
+- 2026-12-13 — Added cross-platform Kocsmatúra planning, shared PHP tour storage/API, 2-opt automatic ordering, editable OSM maps, share links, and optional OpenRouteService walking routes with estimate fallback.
 - 2026-12-09 — Fixed production Web PWA iOS Safari compass permission, webkit heading support, and Overpass venue retrieval fallback.
 - 2026-12-09 — Fixed Web GPS timeout handling, Overpass/Nominatim venue fallback, and production venue error reporting.
 - 2026-12-09 — Fixed auto-detect browser compass startup and parallelized Overpass venue loading for faster mobile PWA results.
