@@ -16,6 +16,7 @@ import 'browser_compass_stub.dart'
     if (dart.library.html) 'browser_compass_web.dart';
 import 'models.dart';
 import 'osm_repository.dart';
+import 'tour_guidance.dart';
 import 'tour_models.dart';
 import 'tour_screen.dart';
 import 'venue_repository.dart';
@@ -76,6 +77,11 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
   bool _hasNotifiedArrival = false;
   bool _browserCompassListening = false;
 
+  // Iránytűs túravezetés
+  final TourGuidanceStorage _guidanceStorage = const TourGuidanceStorage();
+  TourGuidanceSession? _session;
+  String? _arrivalPromptKey;
+
   late final AnimationController _snowController;
   late final bool _isWinterSeason;
 
@@ -107,6 +113,10 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     if (sharedTourId != null && sharedTourId.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openPubTour(sharedTourId: sharedTourId);
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _offerResumeGuidance();
       });
     }
   }
@@ -273,7 +283,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     }
     setState(() {});
     await Future<void>.delayed(const Duration(milliseconds: 250));
-    if (mounted) await _openPubSheet();
+    if (mounted && _session == null) await _openPubSheet();
   }
 
   void _openPubTour({String? sharedTourId}) {
@@ -288,6 +298,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
             longitude: start?.longitude ?? city.longitude,
           ),
           sharedTourId: sharedTourId,
+          onStartGuidance: _startGuidance,
         ),
       ),
     );
@@ -402,11 +413,17 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
 
   void _updateArrival() {
     if (_target == null) return;
-    final arrived = _distanceMeters <= 15;
+    final distance = _distanceMeters;
+    final arrived = isWithinArrivalRange(distance);
     if (arrived != _arrived) setState(() => _arrived = arrived);
     if (arrived && !_hasNotifiedArrival) {
       _hasNotifiedArrival = true;
       if (!kIsWeb) HapticFeedback.heavyImpact();
+    }
+    // A megerősítő kérdés újra feltehető, ha elhagyták a megálló környékét.
+    if (distance > kArrivalThresholdMeters * 3) _arrivalPromptKey = null;
+    if (arrived && (_session?.isNavigating ?? false)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _promptArrival());
     }
   }
 
@@ -520,11 +537,16 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
 
   @override
   Widget build(BuildContext context) {
-    final screen = SafeArea(
-      child: _city == null || !_permissionGranted
-          ? _buildOnboarding()
-          : _buildCompass(),
-    );
+    final session = _session;
+    final Widget body;
+    if (session != null && session.isFinished) {
+      body = _buildTourFinished(session);
+    } else if (_city == null || !_permissionGranted) {
+      body = _buildOnboarding();
+    } else {
+      body = _buildCompass();
+    }
+    final screen = SafeArea(child: body);
     final frame = Scaffold(
       backgroundColor: _modeBackground,
       body: _isWinterSeason && _appearanceMode == AppearanceMode.modern
@@ -757,6 +779,8 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     final bearing = _bearing;
     final relative = (_bearing - _heading);
     final normalizedRelative = (relative + 180) % 360 - 180;
+    final session = _session;
+    final resting = session?.isResting ?? false;
 
     return Column(
       children: [
@@ -803,13 +827,14 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
           ),
         ),
         const Divider(height: 1, color: Color(0xFF232323)),
+        if (session != null) _buildGuidanceStatusBar(session),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               children: [
                 const SizedBox(height: 16),
-                if (_arrived)
+                if (_arrived || resting)
                   Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.symmetric(
@@ -821,9 +846,13 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
                       borderRadius: BorderRadius.circular(30),
                       border: Border.all(color: const Color(0xFF2ECC71)),
                     ),
-                    child: const Text(
-                      'ARRIVED AT DESTINATION',
-                      style: TextStyle(
+                    child: Text(
+                      resting
+                          ? 'TELJESÍTVE · PIHENŐ'
+                          : session != null
+                          ? 'MEGÉRKEZTÉL'
+                          : 'ARRIVED AT DESTINATION',
+                      style: const TextStyle(
                         color: Color(0xFF2ECC71),
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1.4,
@@ -872,7 +901,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
                     borderRadius: BorderRadius.circular(30),
                   ),
                   child: Text(
-                    'TARGET: ${_target?.name.toUpperCase() ?? 'NO TARGET'}',
+                    '${session != null ? 'CÉL' : 'TARGET'}: ${_target?.name.toUpperCase() ?? 'NO TARGET'}',
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontWeight: FontWeight.w800,
@@ -934,43 +963,571 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _openPubTour(),
-                  icon: const Icon(Icons.route, size: 17),
-                  label: const Text(
-                    'KOCSMATÚRA',
-                    style: TextStyle(
-                      letterSpacing: 0.8,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 10,
+        if (session != null)
+          _buildGuidanceControls(session)
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openPubTour(),
+                    icon: const Icon(Icons.route, size: 17),
+                    label: const Text(
+                      'KOCSMATÚRA',
+                      style: TextStyle(
+                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 10,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _openPubSheet,
-                  icon: const Icon(Icons.swap_horiz, size: 18),
-                  label: const Text(
-                    'PUB / VÁROSVÁLTÁS',
-                    style: TextStyle(
-                      letterSpacing: 0.5,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 9,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _openPubSheet,
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: const Text(
+                      'PUB / VÁROSVÁLTÁS',
+                      style: TextStyle(
+                        letterSpacing: 0.5,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 9,
+                      ),
                     ),
                   ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Iránytűs túravezetés
+  // ---------------------------------------------------------------------
+
+  void _ensureCityForGuidance(String name, double latitude, double longitude) {
+    if (_city != null) return;
+    _city = PubCity(
+      name: name.isEmpty ? 'Túra' : name,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    _cityController.text = _city!.name;
+  }
+
+  /// A compass célpontját az aktuális megállóra állítja.
+  void _applyGuidanceTarget() {
+    final stop = _session?.currentStop;
+    setState(() {
+      _target = stop?.toVenue();
+      _arrived = false;
+      _hasNotifiedArrival = false;
+      _arrivalPromptKey = null;
+    });
+    _updateArrival();
+  }
+
+  void _persistSession() {
+    final session = _session;
+    if (session == null) return;
+    if (session.isFinished) {
+      _guidanceStorage.clear();
+    } else {
+      _guidanceStorage.save(session);
+    }
+  }
+
+  Future<bool> _confirmDialog({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    String cancelLabel = 'Mégsem',
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(cancelLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return result == true;
+  }
+
+  /// Túra indítása a túraképernyőről. Igazat ad, ha elindult a vezetés.
+  Future<bool> _startGuidance(PubTour tour) async {
+    if (tour.stops.isEmpty) return false;
+    final current = _session;
+    if (current != null && !current.isFinished) {
+      final replace = await _confirmDialog(
+        title: 'Új túra indítása?',
+        message:
+            'Folyamatban van egy túra: ${current.tourName}. '
+            'Az új túra indítása elveti a haladást.',
+        confirmLabel: 'Új túra',
+      );
+      if (!replace || !mounted) return false;
+    }
+    final session = TourGuidanceSession.fromTour(tour);
+    setState(() {
+      _session = session;
+      _ensureCityForGuidance(
+        tour.startLocation.name,
+        tour.startLocation.latitude,
+        tour.startLocation.longitude,
+      );
+    });
+    _applyGuidanceTarget();
+    await _guidanceStorage.save(session);
+    return true;
+  }
+
+  /// Induláskor felajánlja a félbehagyott túra folytatását.
+  Future<void> _offerResumeGuidance() async {
+    final saved = await _guidanceStorage.load();
+    if (saved == null || !mounted || _session != null) return;
+    final resume = await _confirmDialog(
+      title: 'Folytatod a túrát?',
+      message:
+          '${saved.tourName}\n'
+          '${saved.completedCount}/${saved.stops.length} állomás teljesítve.',
+      confirmLabel: 'Folytatás',
+      cancelLabel: 'Elvetés',
+    );
+    if (!mounted) return;
+    if (!resume) {
+      await _guidanceStorage.clear();
+      return;
+    }
+    final reference = saved.currentStop ?? saved.stops.first;
+    setState(() {
+      _session = saved;
+      _ensureCityForGuidance('Túra', reference.latitude, reference.longitude);
+    });
+    _applyGuidanceTarget();
+  }
+
+  /// Megerősítő kérdés, ha a felhasználó a megálló közelébe ért.
+  Future<void> _promptArrival() async {
+    final session = _session;
+    if (session == null || !session.isNavigating || !mounted) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final stop = session.currentStop;
+    if (stop == null) return;
+    final key = '${session.tourId}:${session.currentIndex}';
+    if (_arrivalPromptKey == key) return;
+    _arrivalPromptKey = key;
+    final confirmed = await _confirmDialog(
+      title: 'Megérkeztetek?',
+      message: 'Megérkeztetek ide: ${stop.name}?',
+      confirmLabel: 'Igen, megérkeztünk',
+      cancelLabel: 'Még nem',
+    );
+    if (confirmed && mounted) _confirmArrival();
+  }
+
+  void _confirmArrival() {
+    final session = _session;
+    if (session == null || !session.confirmArrival()) return;
+    _persistSession();
+    if (session.isFinished) {
+      setState(() {
+        _target = null;
+        _arrived = false;
+      });
+    } else {
+      setState(() {});
+      _askNextStop();
+    }
+  }
+
+  Future<void> _askNextStop() async {
+    final session = _session;
+    final done = session?.currentStop;
+    final next = session?.nextStop;
+    if (session == null || done == null || next == null) return;
+    final go = await _confirmDialog(
+      title: 'Teljesítve: ${done.name}',
+      message: 'Mehetünk a következő állomásra: ${next.name}?',
+      confirmLabel: 'Mehetünk',
+      cancelLabel: 'Még pihenünk',
+    );
+    if (go && mounted) _proceedToNext();
+  }
+
+  void _proceedToNext() {
+    final session = _session;
+    if (session == null || !session.proceedToNext()) return;
+    _persistSession();
+    _applyGuidanceTarget();
+  }
+
+  Future<void> _skipCurrentStop() async {
+    final session = _session;
+    final stop = session?.currentStop;
+    if (session == null || stop == null || !session.isNavigating) return;
+    final skip = await _confirmDialog(
+      title: 'Állomás kihagyása',
+      message: 'Kihagyod ezt az állomást: ${stop.name}?',
+      confirmLabel: 'Kihagyom',
+    );
+    if (!skip || !mounted || !session.skipCurrent()) return;
+    _persistSession();
+    if (session.isFinished) {
+      setState(() {
+        _target = null;
+        _arrived = false;
+      });
+    } else {
+      _applyGuidanceTarget();
+    }
+  }
+
+  void _goBackStop() {
+    final session = _session;
+    if (session == null || !session.goBack()) return;
+    _persistSession();
+    _applyGuidanceTarget();
+  }
+
+  Future<void> _cancelGuidance() async {
+    final session = _session;
+    if (session == null) return;
+    final cancel = await _confirmDialog(
+      title: 'Túra megszakítása',
+      message: 'Megszakítod a túrát: ${session.tourName}? A haladás elvész.',
+      confirmLabel: 'Megszakítom',
+      cancelLabel: 'Folytatom',
+    );
+    if (cancel && mounted) await _endGuidance();
+  }
+
+  Future<void> _endGuidance() async {
+    setState(() {
+      _session = null;
+      _target = null;
+      _arrived = false;
+      _hasNotifiedArrival = false;
+      _arrivalPromptKey = null;
+    });
+    await _guidanceStorage.clear();
+  }
+
+  /// Áttekintő térkép az aktuális túrához (csak olvasható nézet).
+  Future<void> _openGuidanceMap() async {
+    final session = _session;
+    if (session == null) return;
+    final reference = session.currentStop ?? session.stops.last;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PubTourScreen(
+          initialStart: TourPoint(
+            name: reference.name,
+            latitude: reference.latitude,
+            longitude: reference.longitude,
+          ),
+          sharedTourId: session.tourId,
+        ),
+      ),
+    );
+    if (mounted) _updateArrival();
+  }
+
+  String _formatElapsed(Duration duration) {
+    final hours = duration.inHours;
+    final minutes = duration.inMinutes % 60;
+    return hours > 0 ? '$hours ó $minutes p' : '$minutes p';
+  }
+
+  String _formatClock(DateTime time) =>
+      '${time.hour.toString().padLeft(2, '0')}:'
+      '${time.minute.toString().padLeft(2, '0')}';
+
+  Widget _buildGuidanceStatusBar(TourGuidanceSession session) {
+    final total = session.stops.length;
+    final handled = session.completedCount + session.skippedCount;
+    final stop = session.currentStop;
+    final station = StringBuffer(
+      '${session.currentIndex + 1}. ÁLLOMÁS / $total',
+    );
+    if (session.isResting) station.write(' · PIHENŐ');
+    if (stop != null) station.write(' · ${stop.name.toUpperCase()}');
+    return Container(
+      color: _modeSurface,
+      padding: const EdgeInsets.fromLTRB(18, 8, 6, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.route, size: 16, color: Color(0xFFD95D39)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      session.tourName.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.2,
+                        fontSize: 11,
+                      ),
+                    ),
+                    Text(
+                      station.toString(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF9A9A9A),
+                        letterSpacing: 1,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Túra megszakítása',
+                onPressed: _cancelGuidance,
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: handled / total,
+                minHeight: 4,
+                color: const Color(0xFFD95D39),
+                backgroundColor: const Color(0xFF2A2A2A),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _guidanceButton(String label, IconData icon, VoidCallback? onPressed) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      icon: Icon(icon, size: 16),
+      label: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          letterSpacing: 0.6,
+          fontWeight: FontWeight.w900,
+          fontSize: 10,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuidanceControls(TourGuidanceSession session) {
+    final next = session.nextStop;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (session.isResting && next != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'KÖVETKEZŐ: ${next.name.toUpperCase()}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF9A9A9A),
+                  letterSpacing: 1.2,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD95D39),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: session.isResting ? _proceedToNext : _confirmArrival,
+              icon: Icon(
+                session.isResting
+                    ? Icons.directions_walk
+                    : Icons.check_circle_outline,
+              ),
+              label: Text(
+                session.isResting ? 'INDULÁS A KÖVETKEZŐRE' : 'MEGÉRKEZTÜNK',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.1,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (session.isNavigating) ...[
+                Expanded(
+                  child: _guidanceButton(
+                    'ELŐZŐ',
+                    Icons.skip_previous,
+                    session.canGoBack ? _goBackStop : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _guidanceButton(
+                    'KIHAGYÁS',
+                    Icons.skip_next,
+                    _skipCurrentStop,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: _guidanceButton(
+                  'TÉRKÉP',
+                  Icons.map_outlined,
+                  _openGuidanceMap,
                 ),
               ),
             ],
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTourFinished(TourGuidanceSession session) {
+    final total = session.stops.length;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 32, 24, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Icon(
+            Icons.emoji_events_outlined,
+            size: 64,
+            color: Color(0xFFD95D39),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'A TÚRA KÉSZ!',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              letterSpacing: 3,
+              fontSize: 22,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            session.tourName,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFF9A9A9A), fontSize: 13),
+          ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: _TelemetryCard(
+                  label: 'TELJESÍTETT ÁLLOMÁS',
+                  value: '${session.completedCount}/$total',
+                  accent: true,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TelemetryCard(
+                  label: 'ÖSSZES IDŐ',
+                  value: _formatElapsed(session.elapsed()),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          for (final stop in session.stops)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                session.isCompleted(stop)
+                    ? Icons.check_circle
+                    : Icons.remove_circle_outline,
+                color: session.isCompleted(stop)
+                    ? const Color(0xFF2ECC71)
+                    : const Color(0xFF777777),
+              ),
+              title: Text(
+                stop.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Text(
+                session.isCompleted(stop)
+                    ? _formatClock(session.completedAt(stop)!)
+                    : 'kihagyva',
+                style: const TextStyle(color: Color(0xFF9A9A9A), fontSize: 12),
+              ),
+            ),
+          const SizedBox(height: 24),
+          SizedBox(
+            height: 54,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD95D39),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: _endGuidance,
+              child: const Text(
+                'VISSZA A FŐKÉPERNYŐRE',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.2,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

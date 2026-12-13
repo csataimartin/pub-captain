@@ -47,6 +47,7 @@ lib/
 ├── tour_models.dart             Tour, stop, and walking-route domain models
 ├── tour_repository.dart         Shared PHP tours API client
 ├── tour_screen.dart              Pub-tour setup, saved tours, map, and editor
+├── tour_guidance.dart            Compass tour-guidance state machine and local storage
 ├── browser_compass_stub.dart   Non-web browser compass fallback
 └── browser_compass_web.dart    Web DeviceOrientationEvent integration
 ```
@@ -83,6 +84,18 @@ POST   /api/tours/:id/route
 DELETE /api/tours/:id
 GET    /api/tours.php?resource=venues&latitude=...&longitude=...&radius=5000
 ```
+
+### Compass tour guidance
+
+After a tour is created, open it and press **TÚRA INDÍTÁSA**. The home compass switches to tour mode and points at the first stop. The behaviour is:
+
+1. The status bar shows the tour name, the current stop (`2. ÁLLOMÁS / 5`) and a progress bar. The target pill shows the stop's name.
+2. When you are within `kArrivalThresholdMeters` (15 m) of the stop, the app asks **"Megérkeztetek ide: …?"**. Arrival is never confirmed automatically. The **MEGÉRKEZTÜNK** button is always available as a manual fallback when GPS is inaccurate.
+3. After you confirm, the stop is marked **Teljesítve** and the app asks **"Mehetünk a következő állomásra: …?"**. Answering "Még pihenünk" leaves the tour in a rest state until you press **INDULÁS A KÖVETKEZŐRE**.
+4. Confirming the last stop ends the tour with a summary (completed stops, total time).
+5. **ELŐZŐ** (back to the previous stop), **KIHAGYÁS** (skip a closed pub), **TÉRKÉP** (read-only overview map) and the close button (cancel the tour, with confirmation) cover the edge cases.
+
+Progress is stored on the device with `shared_preferences` (no backend change). The stop list is snapshotted when the tour starts, so a half-finished tour can be resumed after a restart; at launch the app offers **Folytatás** or **Elvetés**. The state machine lives in `lib/tour_guidance.dart` (no UI) and is covered by `test/tour_guidance_test.dart`. The web heading test slider still works in tour mode, which makes desktop testing possible.
 
 Run the Flutter checks with `flutter analyze`, `flutter test`, and `flutter build web`. Run the selector edge-case tests with `php api/tests/tour_planner_test.php`.
 

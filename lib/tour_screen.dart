@@ -8,15 +8,24 @@ import 'models.dart';
 import 'tour_models.dart';
 import 'tour_repository.dart';
 
+/// Az iránytűs túravezetés indítása. Igazat ad vissza, ha a vezetés elindult
+/// (ilyenkor a túraképernyő bezárul), hamisat, ha a felhasználó elvetette.
+typedef TourGuidanceStarter = Future<bool> Function(PubTour tour);
+
 class PubTourScreen extends StatefulWidget {
   const PubTourScreen({
     super.key,
     required this.initialStart,
     this.sharedTourId,
+    this.onStartGuidance,
   });
 
   final TourPoint initialStart;
   final String? sharedTourId;
+
+  /// Ha meg van adva, a túra részletező nézetén megjelenik a
+  /// "TÚRA INDÍTÁSA" gomb.
+  final TourGuidanceStarter? onStartGuidance;
 
   @override
   State<PubTourScreen> createState() => _PubTourScreenState();
@@ -419,6 +428,13 @@ class _PubTourScreenState extends State<PubTourScreen> {
     }
   }
 
+  Future<void> _startGuidance(PubTour tour) async {
+    final starter = widget.onStartGuidance;
+    if (starter == null || tour.stops.isEmpty) return;
+    final started = await starter(tour);
+    if (started && mounted) Navigator.of(context).pop();
+  }
+
   void _startCreating() {
     setState(() {
       _selectedTour = null;
@@ -791,6 +807,32 @@ class _PubTourScreenState extends State<PubTourScreen> {
           )
         else
           Text(tour.name, style: Theme.of(context).textTheme.titleLarge),
+        if (widget.onStartGuidance != null) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 56,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD95D39),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: tour.stops.isEmpty ? null : () => _startGuidance(tour),
+              icon: const Icon(Icons.explore),
+              label: const Text(
+                'TÚRA INDÍTÁSA',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Az iránytű végigvezet a megállókon, egyesével.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF9A9A9A)),
+          ),
+        ],
         const SizedBox(height: 12),
         _tourMap(center, selected, !_readOnly),
         const SizedBox(height: 12),
