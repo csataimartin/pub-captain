@@ -1,0 +1,1 @@
+{"name":"Manual API test","mode":"manual","startLocation":{"name":"Szeged","latitude":46.253,"longitude":20.141},"startTime":"2026-12-13T21:00:00Z","radius":5000,"maxWalkingDistance":50000,"pubIds":["node:1001","node:1002"]}
