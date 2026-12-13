@@ -16,6 +16,8 @@ import 'browser_compass_stub.dart'
     if (dart.library.html) 'browser_compass_web.dart';
 import 'models.dart';
 import 'osm_repository.dart';
+import 'tour_models.dart';
+import 'tour_screen.dart';
 import 'venue_repository.dart';
 
 void main() => runApp(const PubCaptainApp());
@@ -101,6 +103,12 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     if (_isWinterSeason) _snowController.repeat();
     if (!kIsWeb) _subscribeCompass();
     _loadPreferences();
+    final sharedTourId = kIsWeb ? Uri.base.queryParameters['tour'] : null;
+    if (sharedTourId != null && sharedTourId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openPubTour(sharedTourId: sharedTourId);
+      });
+    }
   }
 
   @override
@@ -246,7 +254,9 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
       );
       return;
     }
+
     final granted = await _ensureLocationPermission();
+    if (!mounted) return;
     if (!granted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('LOCATION & COMPASS ACCESS IS REQUIRED')),
@@ -264,6 +274,23 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
     setState(() {});
     await Future<void>.delayed(const Duration(milliseconds: 250));
     if (mounted) await _openPubSheet();
+  }
+
+  void _openPubTour({String? sharedTourId}) {
+    final start = _position;
+    final city = _city ?? _quickCities.first;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PubTourScreen(
+          initialStart: TourPoint(
+            name: start == null ? city.name : 'Current location',
+            latitude: start?.latitude ?? city.latitude,
+            longitude: start?.longitude ?? city.longitude,
+          ),
+          sharedTourId: sharedTourId,
+        ),
+      ),
+    );
   }
 
   Future<void> _fetchVenues({bool forceRefresh = false}) async {
@@ -385,8 +412,9 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
 
   String _formatDistance(double meters) {
     if (!_metric) {
-      if (meters >= 1609.344)
+      if (meters >= 1609.344) {
         return '${(meters / 1609.344).toStringAsFixed(1)}mi';
+      }
       return '${(meters * 3.28084).round()}ft';
     }
     if (meters >= 1000) return '${(meters / 1000).toStringAsFixed(1)}km';
@@ -647,7 +675,7 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: _cityMatches.length,
-                separatorBuilder: (_, __) =>
+                separatorBuilder: (_, _) =>
                     const Divider(height: 1, color: Color(0xFF252525)),
                 itemBuilder: (_, index) => ListTile(
                   dense: true,
@@ -907,22 +935,39 @@ class _PubCaptainHomeState extends State<PubCaptainHome>
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton.icon(
-              onPressed: _openPubSheet,
-              icon: const Icon(Icons.swap_horiz, size: 18),
-              label: const Text(
-                '~ SELECT PUB / CHANGE CITY',
-                style: TextStyle(
-                  letterSpacing: 1.2,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 11,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _openPubTour(),
+                  icon: const Icon(Icons.route, size: 17),
+                  label: const Text(
+                    'KOCSMATÚRA',
+                    style: TextStyle(
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 10,
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _openPubSheet,
+                  icon: const Icon(Icons.swap_horiz, size: 18),
+                  label: const Text(
+                    'PUB / VÁROSVÁLTÁS',
+                    style: TextStyle(
+                      letterSpacing: 0.5,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 9,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -1457,7 +1502,7 @@ class _VenueSheetState extends State<_VenueSheet> {
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
                     itemBuilder: (_, index) {
                       final venue = filtered[index];
                       final meters = widget.position == null
