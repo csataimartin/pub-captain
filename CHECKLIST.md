@@ -93,10 +93,10 @@
 
 ## Pub Tour Release Follow-up
 
-- [ ] Run `php api/tests/tour_planner_test.php` on a PHP 8 host (PHP CLI is not installed in the current development environment)
+- [x] Run PHP planner tests and local API lifecycle checks on PHP 8.2
 - [ ] Set `ORS_API_KEY` in the PHP host environment and confirm real walking directions; estimates work without it
 - [ ] Configure `PUBCAPTAIN_API_BASE_URL` and `PUBCAPTAIN_PUBLIC_URL` for mobile release builds
 - [ ] Confirm PHP host has Apache `mod_rewrite` enabled and can write `api/cache/tours/`
 - [ ] Test tour creation, edit, delete, and shared read-only links on a deployed PHP host
 - [ ] Test the new flow on physical Android and iOS devices
-- [ ] Push `feature/pub-tour` and open a PR against `main`
+- [x] Push `feature/pub-tour` and open a PR against `main`
